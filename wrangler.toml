@@ -7,7 +7,7 @@ compatibility_flags = ["nodejs_compat"]
 [[d1_databases]]
 binding = "DB"
 database_name = "trackmyrupee-db"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_id = "6c77d699-7346-40df-8350-5f5f2620abe3"
 
 [vars]
 # Comma-separated list of origins allowed to call this API (your Cloudflare Pages URL).
