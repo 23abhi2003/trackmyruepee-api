@@ -6,7 +6,7 @@ compatibility_flags = ["nodejs_compat"]
 # Run `npm run db:create` and paste your D1 database_id below before remote deploy.
 [[d1_databases]]
 binding = "DB"
-database_name = "trackmyrupee-db"
+database_name = "trackmyrupee"
 database_id = "6c77d699-7346-40df-8350-5f5f2620abe3"
 
 [vars]
