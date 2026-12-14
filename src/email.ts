@@ -81,6 +81,56 @@ export async function sendOtpEmail(
   const text = `Hi ${name?.trim() || "there"},\n\nWelcome to Track My Rupee! Your email verification OTP is: ${otpCode}\n\nThis code expires in 5 minutes. Never share this OTP with anyone.`;
   const subject = `${otpCode} is your Track My Rupee verification code`;
 
+  // 1. Google Apps Script Web App (Free Gmail relay, works for any recipient with no custom domain)
+  if (env.GMAIL_WEBHOOK_URL) {
+    try {
+      const res = await fetch(env.GMAIL_WEBHOOK_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          secret: env.GMAIL_WEBHOOK_SECRET || "",
+          to: toEmail,
+          subject,
+          html,
+          text,
+        }),
+      });
+      if (res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { ok?: boolean };
+        if (data.ok !== false) return { sent: true, provider: "gmail-webhook" };
+      }
+    } catch {
+      // fall through
+    }
+  }
+
+  // 2. Brevo (Free 300 emails/day, works with single verified Gmail sender)
+  if (env.BREVO_API_KEY) {
+    try {
+      const fromRaw = env.EMAIL_FROM || "noreply@trackmyrupee.pages.dev";
+      const match = /<([^>]+)>/.exec(fromRaw);
+      const senderEmail = match ? match[1] : fromRaw;
+      const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+        method: "POST",
+        headers: {
+          "api-key": env.BREVO_API_KEY,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          sender: { name: "Track My Rupee", email: senderEmail },
+          to: [{ email: toEmail, name: name?.trim() || undefined }],
+          subject,
+          htmlContent: html,
+          textContent: text,
+        }),
+      });
+      if (res.ok) return { sent: true, provider: "brevo" };
+    } catch {
+      // fall through
+    }
+  }
+
+  // 3. Resend
   if (env.RESEND_API_KEY) {
     try {
       const res = await fetch("https://api.resend.com/emails", {
@@ -103,26 +153,29 @@ export async function sendOtpEmail(
     }
   }
 
-  if (env.BREVO_API_KEY) {
+  // 4. SendGrid
+  if (env.SENDGRID_API_KEY) {
     try {
       const fromRaw = env.EMAIL_FROM || "noreply@trackmyrupee.pages.dev";
       const match = /<([^>]+)>/.exec(fromRaw);
       const senderEmail = match ? match[1] : fromRaw;
-      const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+      const res = await fetch("https://api.sendgrid.com/v3/mail/send", {
         method: "POST",
         headers: {
-          "api-key": env.BREVO_API_KEY,
+          Authorization: `Bearer ${env.SENDGRID_API_KEY}`,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          sender: { name: "Track My Rupee", email: senderEmail },
-          to: [{ email: toEmail, name: name?.trim() || undefined }],
+          personalizations: [{ to: [{ email: toEmail }] }],
+          from: { email: senderEmail, name: "Track My Rupee" },
           subject,
-          htmlContent: html,
-          textContent: text,
+          content: [
+            { type: "text/plain", value: text },
+            { type: "text/html", value: html },
+          ],
         }),
       });
-      if (res.ok) return { sent: true, provider: "brevo" };
+      if (res.ok) return { sent: true, provider: "sendgrid" };
     } catch {
       // fall through
     }

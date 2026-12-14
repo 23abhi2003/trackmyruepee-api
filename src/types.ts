@@ -2,13 +2,16 @@ export interface Bindings {
   DB: D1Database;
   ALLOWED_ORIGINS?: string;
   AUTH_SECRET?: string;
-  /** Public URL hosting `/logo.png` for HTML emails (e.g. https://trackmyrupee.pages.dev). */
   APP_URL?: string;
-  /** Optional Resend API key (`npx wrangler secret put RESEND_API_KEY`) for sending Email OTPs. */
-  RESEND_API_KEY?: string;
-  /** Optional Brevo API key (`npx wrangler secret put BREVO_API_KEY`) as alternative email sender. */
+  /** Optional Google Apps Script Web App URL for sending OTP emails directly from your Gmail. */
+  GMAIL_WEBHOOK_URL?: string;
+  GMAIL_WEBHOOK_SECRET?: string;
+  /** Optional Brevo API key (`npx wrangler secret put BREVO_API_KEY`). */
   BREVO_API_KEY?: string;
-  /** Sender address, e.g. "Track My Rupee <onboarding@resend.dev>" or verified domain. */
+  /** Optional Resend API key (`npx wrangler secret put RESEND_API_KEY`). */
+  RESEND_API_KEY?: string;
+  /** Optional SendGrid API key (`npx wrangler secret put SENDGRID_API_KEY`). */
+  SENDGRID_API_KEY?: string;
   EMAIL_FROM?: string;
 }
 
