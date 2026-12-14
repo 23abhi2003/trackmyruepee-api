@@ -10,5 +10,3 @@ database_id = "6c77d699-7346-40df-8350-5f5f2620abe3"
 
 [vars]
 ALLOWED_ORIGINS = "*"
-APP_URL = "https://trackmyrupee.pages.dev"
-EMAIL_FROM = "Track My Rupee <onboarding@resend.dev>"

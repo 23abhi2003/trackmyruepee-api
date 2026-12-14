@@ -36,19 +36,18 @@ export async function deleteVault(db: D1Database, vaultId: string): Promise<bool
   return (res.meta.changes ?? 0) > 0;
 }
 
-export async function getAccountByIdentifierHash(
+export async function getAccountByPhoneHash(
   db: D1Database,
-  hash: string
+  phoneHash: string
 ): Promise<HashedAccountRecord | null> {
   const row = await db
     .prepare(
-      `SELECT vault_id as vaultId, phone_hash as phoneHash, email_hash as emailHash,
-              vault_salt as vaultSalt, password_salt as passwordSalt, password_hash as passwordHash,
-              created_at as createdAt
+      `SELECT vault_id as vaultId, phone_hash as phoneHash, vault_salt as vaultSalt,
+              password_salt as passwordSalt, password_hash as passwordHash, created_at as createdAt
        FROM auth_accounts
-       WHERE email_hash = ? OR phone_hash = ?`
+       WHERE phone_hash = ?`
     )
-    .bind(hash, hash)
+    .bind(phoneHash)
     .first<HashedAccountRecord>();
   return row ?? null;
 }
@@ -56,13 +55,12 @@ export async function getAccountByIdentifierHash(
 export async function insertAccount(db: D1Database, record: HashedAccountRecord): Promise<void> {
   await db
     .prepare(
-      `INSERT INTO auth_accounts (vault_id, phone_hash, email_hash, vault_salt, password_salt, password_hash, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO auth_accounts (vault_id, phone_hash, vault_salt, password_salt, password_hash, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`
     )
     .bind(
       record.vaultId,
       record.phoneHash,
-      record.emailHash,
       record.vaultSalt,
       record.passwordSalt,
       record.passwordHash,

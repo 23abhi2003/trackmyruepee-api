@@ -1,13 +1,7 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import type { Bindings, EncryptedVaultRecord } from "./types";
-import {
-  authenticateUser,
-  createEmailOtpChallenge,
-  registerUserWithEmailOtp,
-  verifyEmailOtpOnly,
-  verifySessionToken,
-} from "./auth";
+import { authenticateUser, registerUser, verifySessionToken } from "./auth";
 import * as db from "./db";
 
 const app = new Hono<{ Bindings: Bindings; Variables: { vaultId: string } }>();
@@ -24,75 +18,28 @@ app.use("*", async (c, next) => {
 
 app.get("/", (c) => c.json({ ok: true, service: "trackmyrupee-api", encrypted: true }));
 
-// ---------------- Auth (Email OTP + Zero plaintext PII in D1) ----------------
+// ---------------- Auth (Zero plaintext user info in D1) ----------------
 
 app.post("/api/auth/login", async (c) => {
-  const body = (await c.req.json().catch(() => ({}))) as {
-    identifier?: string;
-    email?: string;
-    phone?: string;
-    password?: string;
-    pin?: string;
-  };
-  const identifier = (body.identifier ?? body.email ?? body.phone ?? "").toString().trim();
-  const secret = (body.password ?? body.pin ?? "").toString().trim();
+  const body = (await c.req.json().catch(() => ({}))) as { phone?: string; password?: string };
+  const phone = (body.phone ?? "").toString().trim();
+  const password = (body.password ?? "").toString().trim();
 
-  if (!identifier || !secret) {
-    return c.json({ error: "Email/mobile number and password are required." }, 400);
+  if (!phone || !password) {
+    return c.json({ error: "Mobile number and password are required." }, 400);
   }
 
-  const session = await authenticateUser(c.env, identifier, secret);
+  const session = await authenticateUser(c.env, phone, password);
   if (!session) {
-    return c.json({ error: "Invalid email/mobile number or password." }, 401);
+    return c.json({ error: "Invalid mobile number or password." }, 401);
   }
 
   return c.json(session);
 });
 
-app.post("/api/auth/send-otp", async (c) => {
-  const body = (await c.req.json().catch(() => ({}))) as { email?: string; name?: string };
-  const res = await createEmailOtpChallenge(c.env, body.email ?? "", body.name);
-  if (!res.ok) {
-    return c.json({ error: res.error }, res.status);
-  }
-
-  return c.json({
-    ok: true,
-    otpToken: res.otpToken,
-    emailSent: res.emailSent,
-    ...(res.emailSent ? {} : { demoOtp: res.otpCode }),
-  });
-});
-
-app.post("/api/auth/verify-otp", async (c) => {
-  const body = (await c.req.json().catch(() => ({}))) as {
-    email?: string;
-    otp?: string;
-    otpToken?: string;
-  };
-  const check = await verifyEmailOtpOnly(c.env, body.email ?? "", body.otp ?? "", body.otpToken ?? "");
-  if (!check.ok) {
-    return c.json({ error: check.error || "Invalid OTP." }, 400);
-  }
-  return c.json({ ok: true });
-});
-
 app.post("/api/auth/register", async (c) => {
-  const body = (await c.req.json().catch(() => ({}))) as {
-    email?: string;
-    phone?: string;
-    password?: string;
-    otp?: string;
-    otpToken?: string;
-  };
-  const res = await registerUserWithEmailOtp(
-    c.env,
-    body.email ?? "",
-    body.phone ?? "",
-    body.password ?? "",
-    body.otp ?? "",
-    body.otpToken ?? ""
-  );
+  const body = (await c.req.json().catch(() => ({}))) as { phone?: string; password?: string };
+  const res = await registerUser(c.env, body.phone ?? "", body.password ?? "");
   if (!res.ok) {
     return c.json({ error: res.error }, res.status);
   }
