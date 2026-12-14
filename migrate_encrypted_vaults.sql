@@ -1,4 +1,7 @@
--- Ensure auth_accounts table exists alongside user_vaults (non-destructive).
+-- Recreate auth_accounts with email_hash support (and clean user_vaults).
+DROP TABLE IF EXISTS auth_accounts;
+DROP TABLE IF EXISTS user_vaults;
+
 CREATE TABLE IF NOT EXISTS user_vaults (
   vault_id   TEXT PRIMARY KEY,
   iv         TEXT NOT NULL,
@@ -8,8 +11,9 @@ CREATE TABLE IF NOT EXISTS user_vaults (
 );
 
 CREATE TABLE IF NOT EXISTS auth_accounts (
-  phone_hash    TEXT PRIMARY KEY,
-  vault_id      TEXT NOT NULL UNIQUE,
+  vault_id      TEXT PRIMARY KEY,
+  phone_hash    TEXT NOT NULL UNIQUE,
+  email_hash    TEXT NOT NULL UNIQUE,
   vault_salt    TEXT NOT NULL,
   password_salt TEXT NOT NULL,
   password_hash TEXT NOT NULL,

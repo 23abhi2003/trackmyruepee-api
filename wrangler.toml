@@ -3,13 +3,12 @@ main = "src/index.ts"
 compatibility_date = "2024-09-23"
 compatibility_flags = ["nodejs_compat"]
 
-# Run `npm run db:create` and paste your D1 database_id below before remote deploy.
 [[d1_databases]]
 binding = "DB"
 database_name = "trackmyrupee"
 database_id = "6c77d699-7346-40df-8350-5f5f2620abe3"
 
 [vars]
-# Comma-separated list of origins allowed to call this API (your Cloudflare Pages URL).
-# Use "*" while testing, then restrict to your production domain(s).
 ALLOWED_ORIGINS = "*"
+APP_URL = "https://trackmyrupee.pages.dev"
+EMAIL_FROM = "Track My Rupee <onboarding@resend.dev>"

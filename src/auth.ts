@@ -1,5 +1,6 @@
 import type { Bindings } from "./types";
 import * as db from "./db";
+import { sendOtpEmail } from "./email";
 
 const DEFAULT_AUTH_SECRET = "trackmyrupee-local-dev-secret-change-with-wrangler-secret";
 
@@ -14,6 +15,14 @@ export function normalizePhone(raw: string): string {
     return digits.slice(-10);
   }
   return digits;
+}
+
+export function normalizeEmail(raw: string): string {
+  return raw.trim().toLowerCase();
+}
+
+export function isValidEmail(email: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
 function timingSafeEqual(a: string, b: string): boolean {
@@ -130,8 +139,8 @@ export interface SessionPayload {
   exp: number;
 }
 
-interface OtpChallengePayload {
-  phoneHash: string;
+interface EmailOtpPayload {
+  emailHash: string;
   otpHash: string;
   exp: number;
 }
@@ -140,15 +149,12 @@ function getSecret(env: Bindings): string {
   return env.AUTH_SECRET || DEFAULT_AUTH_SECRET;
 }
 
-export async function deriveIdentifiers(secret: string, normalizedPhone: string) {
-  const phoneDigest = await hmacBytes(secret, `phone:${normalizedPhone}`);
-  const vaultDigest = await hmacBytes(secret, `vault:${normalizedPhone}`);
-  const saltDigest = await hmacBytes(secret, `salt:${normalizedPhone}`);
-  return {
-    phoneHash: toHex(phoneDigest),
-    vaultId: `v_${toHex(vaultDigest).slice(0, 32)}`,
-    vaultSalt: toHex(saltDigest).slice(0, 32),
-  };
+async function hashEmail(secret: string, email: string): Promise<string> {
+  return toHex(await hmacBytes(secret, `email:${normalizeEmail(email)}`));
+}
+
+async function hashPhone(secret: string, phone: string): Promise<string> {
+  return toHex(await hmacBytes(secret, `phone:${normalizePhone(phone)}`));
 }
 
 export async function issueSession(
@@ -168,17 +174,17 @@ export async function issueSession(
 
 export async function authenticateUser(
   env: Bindings,
-  phoneInput: string,
+  identifierInput: string,
   passwordInput: string
 ): Promise<{ token: string; vaultId: string; vaultSalt: string; expiresAt: number } | null> {
-  const phone = normalizePhone(phoneInput);
+  const raw = identifierInput.trim();
   const secretInput = passwordInput.trim();
-  if (!phone || !secretInput) return null;
+  if (!raw || !secretInput) return null;
 
   const secret = getSecret(env);
-  const { phoneHash } = await deriveIdentifiers(secret, phone);
+  const lookupHash = raw.includes("@") ? await hashEmail(secret, raw) : await hashPhone(secret, raw);
 
-  const account = await db.getAccountByPhoneHash(env.DB, phoneHash);
+  const account = await db.getAccountByIdentifierHash(env.DB, lookupHash);
   if (!account) return null;
 
   const computedHash = await hashPassword(secretInput, account.passwordSalt);
@@ -187,82 +193,64 @@ export async function authenticateUser(
   return issueSession(secret, account.vaultId, account.vaultSalt);
 }
 
-export async function createOtpChallenge(
+export async function createEmailOtpChallenge(
   env: Bindings,
-  phoneInput: string
+  emailInput: string,
+  nameInput?: string
 ): Promise<
   | { ok: false; error: string; status: 400 | 409 }
-  | { ok: true; otpToken: string; otpCode: string; smsSent: boolean }
+  | { ok: true; otpToken: string; otpCode: string; emailSent: boolean }
 > {
-  const phone = normalizePhone(phoneInput);
-  if (phone.length < 10) {
-    return { ok: false, error: "Enter a valid 10-digit mobile number.", status: 400 };
+  const email = normalizeEmail(emailInput);
+  if (!isValidEmail(email)) {
+    return { ok: false, error: "Enter a valid email address.", status: 400 };
   }
 
   const secret = getSecret(env);
-  const { phoneHash } = await deriveIdentifiers(secret, phone);
+  const emailHash = await hashEmail(secret, email);
 
-  const existing = await db.getAccountByPhoneHash(env.DB, phoneHash);
+  const existing = await db.getAccountByIdentifierHash(env.DB, emailHash);
   if (existing) {
-    return { ok: false, error: "An account with this mobile number already exists. Please sign in.", status: 409 };
+    return { ok: false, error: "An account with this email already exists. Please sign in.", status: 409 };
   }
 
   const rand = new Uint32Array(1);
   crypto.getRandomValues(rand);
   const otpCode = String(100000 + (rand[0] % 900000));
-  const otpHash = toHex(await hmacBytes(secret, `otp:${phoneHash}:${otpCode}`));
+  const otpHash = toHex(await hmacBytes(secret, `otp:${emailHash}:${otpCode}`));
   const exp = Math.floor(Date.now() / 1000) + OTP_TTL_SECONDS;
-  const otpToken = await signPayload(secret, { phoneHash, otpHash, exp } satisfies OtpChallengePayload);
+  const otpToken = await signPayload(secret, { emailHash, otpHash, exp } satisfies EmailOtpPayload);
 
-  let smsSent = false;
-  if (env.FAST2SMS_API_KEY) {
-    try {
-      const smsRes = await fetch("https://www.fast2sms.com/dev/bulkV2", {
-        method: "POST",
-        headers: {
-          authorization: env.FAST2SMS_API_KEY,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          route: "otp",
-          variables_values: otpCode,
-          numbers: phone,
-        }),
-      });
-      smsSent = smsRes.ok;
-    } catch {
-      smsSent = false;
-    }
-  }
-
-  return { ok: true, otpToken, otpCode, smsSent };
+  const delivery = await sendOtpEmail(env, email, nameInput, otpCode);
+  return { ok: true, otpToken, otpCode, emailSent: delivery.sent };
 }
 
-export async function verifyOtpOnly(
+export async function verifyEmailOtpOnly(
   env: Bindings,
-  phoneInput: string,
+  emailInput: string,
   otpCode: string,
   otpToken: string
 ): Promise<{ ok: boolean; error?: string }> {
-  const phone = normalizePhone(phoneInput);
+  const email = normalizeEmail(emailInput);
   const secret = getSecret(env);
-  const payload = await verifySignedPayload<OtpChallengePayload>(secret, otpToken);
+  const payload = await verifySignedPayload<EmailOtpPayload>(secret, otpToken);
   if (!payload || !payload.exp || Math.floor(Date.now() / 1000) > payload.exp) {
     return { ok: false, error: "OTP expired. Please request a new OTP." };
   }
-  const { phoneHash } = await deriveIdentifiers(secret, phone);
-  if (!timingSafeEqual(phoneHash, payload.phoneHash)) {
-    return { ok: false, error: "Mobile number does not match OTP request." };
+  const emailHash = await hashEmail(secret, email);
+  if (!timingSafeEqual(emailHash, payload.emailHash)) {
+    return { ok: false, error: "Email address does not match OTP request." };
   }
-  const expectedOtpHash = toHex(await hmacBytes(secret, `otp:${phoneHash}:${otpCode.trim()}`));
+  const expectedOtpHash = toHex(await hmacBytes(secret, `otp:${emailHash}:${otpCode.trim()}`));
   if (!timingSafeEqual(expectedOtpHash, payload.otpHash)) {
     return { ok: false, error: "Invalid OTP. Please check and try again." };
   }
   return { ok: true };
 }
 
-export async function registerUserWithOtp(
+export async function registerUserWithEmailOtp(
   env: Bindings,
+  emailInput: string,
   phoneInput: string,
   passwordInput: string,
   otpCode: string,
@@ -271,32 +259,43 @@ export async function registerUserWithOtp(
   | { ok: false; error: string; status: 400 | 409 }
   | { ok: true; session: { token: string; vaultId: string; vaultSalt: string; expiresAt: number } }
 > {
-  const otpCheck = await verifyOtpOnly(env, phoneInput, otpCode, otpToken);
+  const otpCheck = await verifyEmailOtpOnly(env, emailInput, otpCode, otpToken);
   if (!otpCheck.ok) {
     return { ok: false, error: otpCheck.error || "Invalid OTP.", status: 400 };
   }
 
+  const email = normalizeEmail(emailInput);
   const phone = normalizePhone(phoneInput);
+  if (phone.length < 10) {
+    return { ok: false, error: "Enter a valid 10-digit mobile number.", status: 400 };
+  }
+
   const password = passwordInput.trim();
   if (password.length < 4) {
     return { ok: false, error: "Password must be at least 4 characters.", status: 400 };
   }
 
   const secret = getSecret(env);
-  const { phoneHash, vaultId, vaultSalt } = await deriveIdentifiers(secret, phone);
+  const emailHash = await hashEmail(secret, email);
+  const phoneHash = await hashPhone(secret, phone);
 
-  const existing = await db.getAccountByPhoneHash(env.DB, phoneHash);
-  if (existing) {
-    return { ok: false, error: "Account already exists for this mobile number.", status: 409 };
+  const [existingEmail, existingPhone] = await Promise.all([
+    db.getAccountByIdentifierHash(env.DB, emailHash),
+    db.getAccountByIdentifierHash(env.DB, phoneHash),
+  ]);
+  if (existingEmail || existingPhone) {
+    return { ok: false, error: "An account with this email or mobile number already exists.", status: 409 };
   }
 
-  const saltBytes = crypto.getRandomValues(new Uint8Array(16));
-  const passwordSalt = toHex(saltBytes);
+  const vaultId = `v_${toHex(crypto.getRandomValues(new Uint8Array(16)))}`;
+  const vaultSalt = toHex(crypto.getRandomValues(new Uint8Array(16)));
+  const passwordSalt = toHex(crypto.getRandomValues(new Uint8Array(16)));
   const passwordHash = await hashPassword(password, passwordSalt);
 
   await db.insertAccount(env.DB, {
-    phoneHash,
     vaultId,
+    phoneHash,
+    emailHash,
     vaultSalt,
     passwordSalt,
     passwordHash,

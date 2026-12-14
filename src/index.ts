@@ -3,9 +3,9 @@ import { cors } from "hono/cors";
 import type { Bindings, EncryptedVaultRecord } from "./types";
 import {
   authenticateUser,
-  createOtpChallenge,
-  registerUserWithOtp,
-  verifyOtpOnly,
+  createEmailOtpChallenge,
+  registerUserWithEmailOtp,
+  verifyEmailOtpOnly,
   verifySessionToken,
 } from "./auth";
 import * as db from "./db";
@@ -24,51 +24,53 @@ app.use("*", async (c, next) => {
 
 app.get("/", (c) => c.json({ ok: true, service: "trackmyrupee-api", encrypted: true }));
 
-// ---------------- Auth (Zero plaintext user info stored in D1) ----------------
+// ---------------- Auth (Email OTP + Zero plaintext PII in D1) ----------------
 
 app.post("/api/auth/login", async (c) => {
-  const body = (await c.req.json().catch(() => ({}))) as { phone?: string; pin?: string; password?: string };
-  const phone = (body.phone ?? "").toString().trim();
+  const body = (await c.req.json().catch(() => ({}))) as {
+    identifier?: string;
+    email?: string;
+    phone?: string;
+    password?: string;
+    pin?: string;
+  };
+  const identifier = (body.identifier ?? body.email ?? body.phone ?? "").toString().trim();
   const secret = (body.password ?? body.pin ?? "").toString().trim();
 
-  if (!phone || !secret) {
-    return c.json({ error: "Mobile number and password/PIN are required." }, 400);
+  if (!identifier || !secret) {
+    return c.json({ error: "Email/mobile number and password are required." }, 400);
   }
 
-  const session = await authenticateUser(c.env, phone, secret);
+  const session = await authenticateUser(c.env, identifier, secret);
   if (!session) {
-    return c.json({ error: "Invalid mobile number or password." }, 401);
+    return c.json({ error: "Invalid email/mobile number or password." }, 401);
   }
 
   return c.json(session);
 });
 
 app.post("/api/auth/send-otp", async (c) => {
-  const body = (await c.req.json().catch(() => ({}))) as { phone?: string };
-  const phone = (body.phone ?? "").toString().trim();
-
-  const res = await createOtpChallenge(c.env, phone);
+  const body = (await c.req.json().catch(() => ({}))) as { email?: string; name?: string };
+  const res = await createEmailOtpChallenge(c.env, body.email ?? "", body.name);
   if (!res.ok) {
     return c.json({ error: res.error }, res.status);
   }
 
-  // If FAST2SMS_API_KEY is configured and SMS succeeded, don't expose OTP in response.
-  // Otherwise return demoOtp so the user can test OTP verification without an SMS gateway.
   return c.json({
     ok: true,
     otpToken: res.otpToken,
-    smsSent: res.smsSent,
-    ...(res.smsSent ? {} : { demoOtp: res.otpCode }),
+    emailSent: res.emailSent,
+    ...(res.emailSent ? {} : { demoOtp: res.otpCode }),
   });
 });
 
 app.post("/api/auth/verify-otp", async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as {
-    phone?: string;
+    email?: string;
     otp?: string;
     otpToken?: string;
   };
-  const check = await verifyOtpOnly(c.env, body.phone ?? "", body.otp ?? "", body.otpToken ?? "");
+  const check = await verifyEmailOtpOnly(c.env, body.email ?? "", body.otp ?? "", body.otpToken ?? "");
   if (!check.ok) {
     return c.json({ error: check.error || "Invalid OTP." }, 400);
   }
@@ -77,13 +79,15 @@ app.post("/api/auth/verify-otp", async (c) => {
 
 app.post("/api/auth/register", async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as {
+    email?: string;
     phone?: string;
     password?: string;
     otp?: string;
     otpToken?: string;
   };
-  const res = await registerUserWithOtp(
+  const res = await registerUserWithEmailOtp(
     c.env,
+    body.email ?? "",
     body.phone ?? "",
     body.password ?? "",
     body.otp ?? "",

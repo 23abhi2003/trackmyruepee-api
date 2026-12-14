@@ -2,8 +2,14 @@ export interface Bindings {
   DB: D1Database;
   ALLOWED_ORIGINS?: string;
   AUTH_SECRET?: string;
-  /** Optional Fast2SMS API key for sending real SMS OTPs. */
-  FAST2SMS_API_KEY?: string;
+  /** Public URL hosting `/logo.png` for HTML emails (e.g. https://trackmyrupee.pages.dev). */
+  APP_URL?: string;
+  /** Optional Resend API key (`npx wrangler secret put RESEND_API_KEY`) for sending Email OTPs. */
+  RESEND_API_KEY?: string;
+  /** Optional Brevo API key (`npx wrangler secret put BREVO_API_KEY`) as alternative email sender. */
+  BREVO_API_KEY?: string;
+  /** Sender address, e.g. "Track My Rupee <onboarding@resend.dev>" or verified domain. */
+  EMAIL_FROM?: string;
 }
 
 export interface EncryptedVaultRecord {
@@ -15,8 +21,9 @@ export interface EncryptedVaultRecord {
 }
 
 export interface HashedAccountRecord {
-  phoneHash: string;
   vaultId: string;
+  phoneHash: string;
+  emailHash: string;
   vaultSalt: string;
   passwordSalt: string;
   passwordHash: string;
