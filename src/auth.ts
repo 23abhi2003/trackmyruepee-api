@@ -1,12 +1,6 @@
 import type { Bindings } from "./types";
 import * as db from "./db";
 
-const DEFAULT_USER1_PHONE = "9704452180";
-const DEFAULT_USER1_PIN = "1982";
-
-const DEFAULT_USER2_PHONE = "7661852181";
-const DEFAULT_USER2_PIN = "2003";
-
 const DEFAULT_AUTH_SECRET = "trackmyrupee-local-dev-secret-change-with-wrangler-secret";
 
 const TOKEN_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
@@ -146,19 +140,6 @@ function getSecret(env: Bindings): string {
   return env.AUTH_SECRET || DEFAULT_AUTH_SECRET;
 }
 
-function getPresetUsers(env: Bindings) {
-  return [
-    {
-      phone: normalizePhone(env.USER1_PHONE || DEFAULT_USER1_PHONE),
-      pin: (env.USER1_PIN || DEFAULT_USER1_PIN).trim(),
-    },
-    {
-      phone: normalizePhone(env.USER2_PHONE || DEFAULT_USER2_PHONE),
-      pin: (env.USER2_PIN || DEFAULT_USER2_PIN).trim(),
-    },
-  ];
-}
-
 export async function deriveIdentifiers(secret: string, normalizedPhone: string) {
   const phoneDigest = await hmacBytes(secret, `phone:${normalizedPhone}`);
   const vaultDigest = await hmacBytes(secret, `vault:${normalizedPhone}`);
@@ -195,25 +176,15 @@ export async function authenticateUser(
   if (!phone || !secretInput) return null;
 
   const secret = getSecret(env);
-  const { phoneHash, vaultId, vaultSalt } = await deriveIdentifiers(secret, phone);
+  const { phoneHash } = await deriveIdentifiers(secret, phone);
 
-  // 1. Check registered hashed accounts in D1 (no plaintext PII stored in D1)
   const account = await db.getAccountByPhoneHash(env.DB, phoneHash);
-  if (account) {
-    const computedHash = await hashPassword(secretInput, account.passwordSalt);
-    if (timingSafeEqual(computedHash, account.passwordHash)) {
-      return issueSession(secret, account.vaultId, account.vaultSalt);
-    }
-    return null;
-  }
+  if (!account) return null;
 
-  // 2. Fallback to the 2 preset credentials
-  const matchedPreset = getPresetUsers(env).find(
-    (u) => timingSafeEqual(u.phone, phone) && timingSafeEqual(u.pin, secretInput)
-  );
-  if (!matchedPreset) return null;
+  const computedHash = await hashPassword(secretInput, account.passwordSalt);
+  if (!timingSafeEqual(computedHash, account.passwordHash)) return null;
 
-  return issueSession(secret, vaultId, vaultSalt);
+  return issueSession(secret, account.vaultId, account.vaultSalt);
 }
 
 export async function createOtpChallenge(
@@ -231,9 +202,8 @@ export async function createOtpChallenge(
   const secret = getSecret(env);
   const { phoneHash } = await deriveIdentifiers(secret, phone);
 
-  const isPreset = getPresetUsers(env).some((u) => timingSafeEqual(u.phone, phone));
   const existing = await db.getAccountByPhoneHash(env.DB, phoneHash);
-  if (isPreset || existing) {
+  if (existing) {
     return { ok: false, error: "An account with this mobile number already exists. Please sign in.", status: 409 };
   }
 
@@ -315,9 +285,8 @@ export async function registerUserWithOtp(
   const secret = getSecret(env);
   const { phoneHash, vaultId, vaultSalt } = await deriveIdentifiers(secret, phone);
 
-  const isPreset = getPresetUsers(env).some((u) => timingSafeEqual(u.phone, phone));
   const existing = await db.getAccountByPhoneHash(env.DB, phoneHash);
-  if (isPreset || existing) {
+  if (existing) {
     return { ok: false, error: "Account already exists for this mobile number.", status: 409 };
   }
 
