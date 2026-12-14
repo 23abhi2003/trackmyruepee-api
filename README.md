@@ -1,58 +1,25 @@
-# Track My Rupee — Backend (`trackmyrupee-api`)
+# Track My Rupee — Encrypted Backend (`trackmyrupee-api`)
 
-Cloudflare Worker + D1 (SQLite) REST API for **Track My Rupee**, built with [Hono](https://hono.dev/) following the same architecture as `anjaneyadecorations-api`.
+Cloudflare Worker + D1 (SQLite) API for **Track My Rupee**, built with [Hono](https://hono.dev/).
 
-## Endpoints
+## Security Model
+- **Zero Login Info in Database**: Credentials (`USER1_PHONE` / `USER1_PIN` and `USER2_PHONE` / `USER2_PIN`) are checked in the Worker from environment secrets and are **never** written to D1.
+- **Per-User Isolation**: Each user receives an HMAC-SHA256 signed session token bound to an opaque `vaultId` (`v_...`).
+- **End-to-End Encrypted D1 Vault (`user_vaults`)**: All financial data (`expenses`, `incomes`, `interests`, `lends`, `chitts`) is encrypted in the browser with `AES-256-GCM` before it is sent to `PUT /api/vault`. D1 stores only `{ vault_id, iv, ciphertext, version, updated_at }`.
 
-- `GET /` — Health check (`{ ok: true, service: "trackmyrupee-api" }`)
-- `GET /api/store` — Load full store (`expenses`, `incomes`, `interests`, `lends`, `chitts`)
-- `PUT /api/store` — Replace full store (JSON backup restore)
-- `DELETE /api/store` — Wipe all data from every table
-- `GET / POST /api/expenses` & `GET / PUT / DELETE /api/expenses/:id`
-- `GET / POST /api/incomes` & `GET / PUT / DELETE /api/incomes/:id`
-- `GET / POST /api/interests` & `GET / PUT / DELETE /api/interests/:id`
-- `GET / POST /api/lends` & `GET / PUT / DELETE /api/lends/:id`
-- `GET / POST /api/chitts` & `GET / PUT / DELETE /api/chitts/:id`
+## Default Credentials (override with Wrangler Secrets!)
+- User 1: `9704452180` / PIN `1982`
+- User 2: `7661852181` / PIN `2003`
 
-## 1. Install
-
+Set production secrets in Cloudflare:
 ```bash
-cd D:\trackmyrupee-api
-npm install
+npx wrangler secret put AUTH_SECRET
+npx wrangler secret put USER1_PIN
+npx wrangler secret put USER2_PIN
 ```
 
-## 2. Create D1 Database
-
-```bash
-npx wrangler login
-npm run db:create
-```
-
-Copy the printed `database_id` into `wrangler.toml`.
-
-## 3. Apply Schema (Empty Database)
-
+## Database Migration
 ```bash
 npm run db:migrate:local
 npm run db:migrate:remote
 ```
-
-## 4. Run Locally
-
-```bash
-npm run dev
-```
-
-Runs at `http://localhost:8787`. In `D:\TrackMyRupee`, copy `.env.local.example` to `.env.local` and set:
-
-```env
-NEXT_PUBLIC_API_URL=http://localhost:8787
-```
-
-## 5. Deploy
-
-```bash
-npm run deploy
-```
-
-Set `NEXT_PUBLIC_API_URL` in Cloudflare Pages to your deployed `https://trackmyrupee-api.<subdomain>.workers.dev` URL.

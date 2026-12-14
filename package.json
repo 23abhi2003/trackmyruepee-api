@@ -6,9 +6,9 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit",
-    "db:create": "wrangler d1 create trackmyrupee-db",
-    "db:migrate:local": "wrangler d1 execute trackmyrupee-db --local --file=./schema.sql",
-    "db:migrate:remote": "wrangler d1 execute trackmyrupee-db --remote --file=./schema.sql",
+    "db:create": "wrangler d1 create trackmyrupee",
+    "db:migrate:local": "wrangler d1 execute trackmyrupee --local --file=./migrate_encrypted_vaults.sql",
+    "db:migrate:remote": "wrangler d1 execute trackmyrupee --remote --file=./migrate_encrypted_vaults.sql",
     "tail": "wrangler tail"
   },
   "dependencies": {
