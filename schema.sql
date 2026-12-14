@@ -1,7 +1,7 @@
--- Track My Rupee — Encrypted User Vault D1 Schema
--- Login person information (phone, PIN, name) is NEVER stored in the database.
--- Each user is identified only by an opaque HMAC-derived `vault_id`, and all
--- financial records are stored as client-side AES-256-GCM encrypted ciphertext.
+-- Track My Rupee — Encrypted User Vault & Hashed Auth D1 Schema
+-- Plaintext personal info (name, mobile number, password) is NEVER stored in D1.
+-- `auth_accounts` holds only one-way HMAC phone hashes and PBKDF2 password hashes.
+-- `user_vaults` holds only AES-256-GCM encrypted financial & profile data.
 
 CREATE TABLE IF NOT EXISTS user_vaults (
   vault_id   TEXT PRIMARY KEY,
@@ -9,4 +9,13 @@ CREATE TABLE IF NOT EXISTS user_vaults (
   ciphertext TEXT NOT NULL,
   version    INTEGER NOT NULL DEFAULT 1,
   updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS auth_accounts (
+  phone_hash    TEXT PRIMARY KEY,
+  vault_id      TEXT NOT NULL UNIQUE,
+  vault_salt    TEXT NOT NULL,
+  password_salt TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  created_at    TEXT NOT NULL
 );

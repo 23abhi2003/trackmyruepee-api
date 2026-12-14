@@ -1,4 +1,4 @@
-import type { EncryptedVaultRecord } from "./types";
+import type { EncryptedVaultRecord, HashedAccountRecord } from "./types";
 
 export async function getVault(db: D1Database, vaultId: string): Promise<EncryptedVaultRecord | null> {
   const row = await db
@@ -34,4 +34,37 @@ export async function upsertVault(
 export async function deleteVault(db: D1Database, vaultId: string): Promise<boolean> {
   const res = await db.prepare(`DELETE FROM user_vaults WHERE vault_id = ?`).bind(vaultId).run();
   return (res.meta.changes ?? 0) > 0;
+}
+
+export async function getAccountByPhoneHash(
+  db: D1Database,
+  phoneHash: string
+): Promise<HashedAccountRecord | null> {
+  const row = await db
+    .prepare(
+      `SELECT phone_hash as phoneHash, vault_id as vaultId, vault_salt as vaultSalt,
+              password_salt as passwordSalt, password_hash as passwordHash, created_at as createdAt
+       FROM auth_accounts
+       WHERE phone_hash = ?`
+    )
+    .bind(phoneHash)
+    .first<HashedAccountRecord>();
+  return row ?? null;
+}
+
+export async function insertAccount(db: D1Database, record: HashedAccountRecord): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO auth_accounts (phone_hash, vault_id, vault_salt, password_salt, password_hash, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    )
+    .bind(
+      record.phoneHash,
+      record.vaultId,
+      record.vaultSalt,
+      record.passwordSalt,
+      record.passwordHash,
+      record.createdAt
+    )
+    .run();
 }
